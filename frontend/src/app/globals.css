@@ -1,0 +1,147 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "mapbox-gl/dist/mapbox-gl.css";
+
+:root {
+  color-scheme: dark;
+  --accent: #7cf2c1;
+  --accent-warm: #ffb259;
+  --accent-hot: #ff5e7e;
+}
+
+html,
+body,
+#__next {
+  height: 100%;
+}
+
+html,
+body {
+  overflow: hidden;
+}
+
+body {
+  background: #07090d;
+  color: #e7ecf3;
+  font-feature-settings: "ss01", "cv02";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* -------------------- Mapbox dark-theme tweaks -------------------- */
+.mapboxgl-popup-content {
+  background: #11141b !important;
+  color: #e7ecf3 !important;
+  border: 1px solid #1a1f2b;
+  border-radius: 10px !important;
+  padding: 10px 12px !important;
+  font-size: 13px;
+  min-width: 180px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+}
+.mapboxgl-popup-tip {
+  border-top-color: #11141b !important;
+  border-bottom-color: #11141b !important;
+}
+.mapboxgl-ctrl-attrib,
+.mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-attrib {
+  background: rgba(11, 13, 18, 0.6) !important;
+  color: #6a7385 !important;
+  backdrop-filter: blur(6px);
+}
+.mapboxgl-ctrl-attrib a {
+  color: #9aa4b8 !important;
+}
+
+/* Nudge Mapbox's built-in nav control so it doesn't collide with the
+   floating settings button in the bottom-right corner. */
+.mapboxgl-ctrl-top-right {
+  top: 0.75rem !important;
+  right: 0.75rem !important;
+}
+.mapboxgl-ctrl-bottom-right {
+  bottom: 3.75rem !important;
+}
+.mapboxgl-ctrl-group {
+  background: rgba(11, 13, 18, 0.7) !important;
+  border: 1px solid #1a1f2b !important;
+  border-radius: 999px !important;
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+}
+.mapboxgl-ctrl-group button {
+  background: transparent !important;
+}
+.mapboxgl-ctrl-group button:hover {
+  background: rgba(124, 242, 193, 0.08) !important;
+}
+
+/* -------------------- Scrollbars -------------------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #1a1f2b;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2a3142;
+}
+
+/* -------------------- Markers -------------------- */
+.venue-marker {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(11, 13, 18, 0.9);
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.06),
+    0 6px 16px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.venue-marker:hover {
+  transform: scale(1.18);
+}
+.venue-marker.selected {
+  transform: scale(1.4);
+  box-shadow:
+    0 0 0 3px rgba(124, 242, 193, 0.65),
+    0 0 24px rgba(124, 242, 193, 0.35),
+    0 6px 16px rgba(0, 0, 0, 0.6);
+}
+
+/* Range input polish — keeps the thumb aligned with the accent color without
+   relying on Tailwind's plugin surface. */
+input[type="range"] {
+  -webkit-appearance: none;
+  height: 4px;
+  background: #1a1f2b;
+  border-radius: 999px;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border-radius: 999px;
+  border: 2px solid #0b0d12;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(124, 242, 193, 0.3);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border-radius: 999px;
+  border: 2px solid #0b0d12;
+  cursor: pointer;
+}

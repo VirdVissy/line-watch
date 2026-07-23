@@ -1,0 +1,84 @@
+# Keep runtime annotations in API routers (no `from __future__ import
+# annotations`): see app/api/reports.py for the slowapi failure mode.
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_db
+from app.core.config import get_settings
+from app.services.cache import get_cache
+
+router = APIRouter(prefix="/stats", tags=["stats"])
+
+
+@router.get("/summary")
+def summary(response: Response, db: Session = Depends(get_db)):
+    settings = get_settings()
+    cache = get_cache()
+    cached = cache.get("stats:summary")
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+
+    now = datetime.now(timezone.utc)
+    day_ago = now - timedelta(hours=24)
+    window = now - timedelta(minutes=settings.report_recency_window_minutes)
+
+    totals = db.execute(
+        text(
+            """
+            SELECT
+              (SELECT COUNT(*) FROM venues)::int AS venue_count,
+              (SELECT COUNT(*) FROM wait_reports)::int AS report_count_all,
+              (SELECT COUNT(*) FROM wait_reports WHERE reported_at >= :day_ago)::int AS reports_24h,
+              (SELECT COUNT(*) FROM wait_reports WHERE reported_at >= :window)::int AS reports_live
+            """
+        ),
+        {"day_ago": day_ago, "window": window},
+    ).mappings().one()
+
+    busiest = db.execute(
+        text(
+            """
+            SELECT v.id::text AS id, v.name, AVG(r.wait_minutes)::float AS avg_wait,
+                   COUNT(*)::int AS report_count
+            FROM wait_reports r
+            JOIN venues v ON v.id = r.venue_id
+            WHERE r.reported_at >= :window
+            GROUP BY v.id, v.name
+            ORDER BY avg_wait DESC
+            LIMIT 3
+            """
+        ),
+        {"window": window},
+    ).mappings().all()
+
+    fastest = db.execute(
+        text(
+            """
+            SELECT v.id::text AS id, v.name, AVG(r.wait_minutes)::float AS avg_wait,
+                   COUNT(*)::int AS report_count
+            FROM wait_reports r
+            JOIN venues v ON v.id = r.venue_id
+            WHERE r.reported_at >= :window
+            GROUP BY v.id, v.name
+            HAVING COUNT(*) >= 1
+            ORDER BY avg_wait ASC
+            LIMIT 3
+            """
+        ),
+        {"window": window},
+    ).mappings().all()
+
+    payload = {
+        "generated_at": now.isoformat(),
+        "totals": dict(totals),
+        "busiest": [dict(r) for r in busiest],
+        "fastest": [dict(r) for r in fastest],
+        "window_minutes": settings.report_recency_window_minutes,
+    }
+    cache.set("stats:summary", payload, ttl=settings.cache_ttl_stats)
+    response.headers["X-Cache"] = "MISS"
+    return payload

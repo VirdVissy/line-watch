@@ -1,0 +1,97 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: linewatch_postgres
+    environment:
+      POSTGRES_USER: linewatch
+      POSTGRES_PASSWORD: linewatch
+      POSTGRES_DB: linewatch
+    ports:
+      - "5433:5432"
+    volumes:
+      - linewatch_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linewatch -d linewatch"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: linewatch_redis
+    ports:
+      - "6380:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: linewatch_backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://linewatch:linewatch@postgres:5432/linewatch
+      REDIS_URL: redis://redis:6379/0
+      MODEL_PATH: /app/models/wait_time_lgbm.txt
+      ENVIRONMENT: docker
+      CORS_ORIGINS: '["http://localhost:3001","http://localhost:3000"]'
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./backend:/app
+      - linewatch_models:/app/models
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      # First boot trains the model, which can take a few minutes.
+      start_period: 300s
+    # Training is skipped when the persisted model already matches the current
+    # feature schema; set FORCE_RETRAIN=1 to retrain anyway.
+    command: >
+      sh -c "
+        echo 'waiting for postgres...';
+        until python -c 'import psycopg; psycopg.connect(\"host=postgres port=5432 user=linewatch password=linewatch dbname=linewatch\").close()' 2>/dev/null; do
+          sleep 1;
+        done;
+        echo 'postgres ready';
+        alembic upgrade head &&
+        python -m app.scripts.seed_venues &&
+        python -m app.scripts.generate_synthetic_reports &&
+        if [ -n \"$$FORCE_RETRAIN\" ] || ! python -m app.ml.check_model; then
+          python -m app.ml.train;
+        else
+          echo 'model up to date — skipping training (FORCE_RETRAIN=1 to override)';
+        fi &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: linewatch_frontend
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8001
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+
+volumes:
+  linewatch_pgdata:
+  linewatch_models:

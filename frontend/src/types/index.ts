@@ -1,0 +1,112 @@
+export type VenueCategory =
+  | "bar"
+  | "club"
+  | "restaurant"
+  | "cafe"
+  | "bakery"
+  | "music_venue"
+  | "speakeasy"
+  | "rooftop";
+
+export interface Venue {
+  id: string;
+  name: string;
+  category: VenueCategory;
+  address: string | null;
+  neighborhood: string | null;
+  description: string | null;
+  capacity: number | null;
+  price_tier: number;
+  popularity_score: number;
+  lat: number;
+  lng: number;
+  live_wait_minutes: number | null;
+  live_report_count: number;
+  last_report_at: string | null;
+  distance_m: number | null;
+  predicted_wait_minutes: number | null;
+  trend: "rising" | "falling" | "steady" | null;
+}
+
+export interface VenueListResponse {
+  items: Venue[];
+  count: number;
+  center: { lat: number; lng: number };
+  radius_m: number;
+}
+
+export interface WaitReport {
+  id: string;
+  venue_id: string;
+  wait_minutes: number;
+  crowd_level: number | null;
+  cover_charge: number | null;
+  note: string | null;
+  reported_at: string;
+  user_handle: string | null;
+}
+
+export interface ReportListResponse {
+  items: WaitReport[];
+  count: number;
+}
+
+export interface HourlyPrediction {
+  timestamp: string;
+  hour_offset: number;
+  predicted_wait_minutes: number;
+  p10_wait_minutes: number | null;
+  p90_wait_minutes: number | null;
+}
+
+export interface HistoricalHourlyActual {
+  timestamp: string;
+  hour_offset: number;
+  avg_wait_minutes: number;
+  report_count: number;
+}
+
+export interface PredictionResponse {
+  venue_id: string;
+  venue_name: string;
+  generated_at: string;
+  horizon_hours: number;
+  model_version: string;
+  now_predicted_wait_minutes: number;
+  now_p10: number | null;
+  now_p90: number | null;
+  hourly: HourlyPrediction[];
+  historical_24h: HistoricalHourlyActual[];
+  feature_summary: {
+    recent_report_count_6h: number;
+    live_wait_minutes: number | null;
+    category: string;
+    price_tier: number;
+    popularity_score: number;
+    has_quantile_bands: boolean;
+  };
+}
+
+export interface StatsSummary {
+  generated_at: string;
+  totals: {
+    venue_count: number;
+    report_count_all: number;
+    reports_24h: number;
+    reports_live: number;
+  };
+  busiest: Array<{ id: string; name: string; avg_wait: number; report_count: number }>;
+  fastest: Array<{ id: string; name: string; avg_wait: number; report_count: number }>;
+  window_minutes: number;
+}
+
+export const CATEGORY_LABELS: Record<VenueCategory, string> = {
+  bar: "Bar",
+  club: "Club",
+  restaurant: "Restaurant",
+  cafe: "Cafe",
+  bakery: "Bakery",
+  music_venue: "Music Venue",
+  speakeasy: "Speakeasy",
+  rooftop: "Rooftop"
+};

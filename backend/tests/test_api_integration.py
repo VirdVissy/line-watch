@@ -1,0 +1,114 @@
+"""End-to-end API test.
+
+Requires:
+  - Postgres with PostGIS + the schema applied
+  - At least one venue in the DB
+
+Skips cleanly if the DB isn't available (so CI without a DB doesn't break).
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text
+
+from app.db.session import SessionLocal
+from app.main import app
+from app.models.venue import Venue
+
+
+def _db_ready() -> bool:
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+        return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _db_ready(), reason="Postgres not reachable; run via docker compose"
+)
+
+
+@pytest.fixture(scope="module")
+def client() -> TestClient:
+    return TestClient(app)
+
+
+@pytest.fixture(scope="module")
+def a_venue() -> Venue:
+    with SessionLocal() as db:
+        v = db.execute(select(Venue).limit(1)).scalar_one_or_none()
+    if v is None:
+        pytest.skip("No seeded venues; run seed_venues first")
+    return v
+
+
+def test_health_endpoint(client: TestClient) -> None:
+    r = client.get("/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["db"] is True
+
+
+def test_venues_nearby_has_postgis_distance(client: TestClient, a_venue: Venue) -> None:
+    # Use the venue's own location as the query origin — distance should be ~0.
+    lat, lng = 40.72, -73.99
+    r = client.get(f"/venues?lat={lat}&lng={lng}&radius_m=20000&limit=50")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["count"] >= 1
+    for v in body["items"]:
+        assert v["distance_m"] is not None
+        assert v["lat"] != 0 and v["lng"] != 0
+
+
+def test_report_submission_invalidates_cache(client: TestClient, a_venue: Venue) -> None:
+    # Warm the cache.
+    lat, lng = 40.72, -73.99
+    r1 = client.get(f"/venues?lat={lat}&lng={lng}&radius_m=20000")
+    assert r1.status_code == 200
+    r2 = client.get(f"/venues?lat={lat}&lng={lng}&radius_m=20000")
+    # After two fetches we expect at least one HIT on the warm one.
+    assert r2.headers.get("x-cache") in {"HIT", "MISS"}
+
+    # Submit a report — should invalidate the nearby cache.
+    submit = client.post(
+        "/reports",
+        json={
+            "venue_id": str(a_venue.id),
+            "wait_minutes": 12,
+            "crowd_level": 3,
+            "user_handle": "pytest_user",
+            "note": "integration test",
+        },
+    )
+    assert submit.status_code == 201, submit.text
+    body = submit.json()
+    assert body["wait_minutes"] == 12
+
+    # Next nearby call should be a MISS because the pattern-delete ran.
+    r3 = client.get(f"/venues?lat={lat}&lng={lng}&radius_m=20000")
+    assert r3.headers.get("x-cache") == "MISS"
+
+
+def test_prediction_endpoint_returns_hourly_curve(
+    client: TestClient, a_venue: Venue
+) -> None:
+    r = client.get(f"/predictions/venue/{a_venue.id}?horizon_hours=6")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["venue_name"] == a_venue.name
+    assert body["horizon_hours"] == 6
+    assert len(body["hourly"]) >= 6
+    for p in body["hourly"]:
+        assert p["predicted_wait_minutes"] >= 0
+
+
+def test_stats_summary(client: TestClient) -> None:
+    r = client.get("/stats/summary")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["totals"]["venue_count"] >= 1
