@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +30,10 @@ class WaitReport(Base):
     crowd_level: Mapped[int | None] = mapped_column(Integer)  # 1..5
     cover_charge: Mapped[float | None] = mapped_column(Float)
     note: Mapped[str | None] = mapped_column(String(280))
+    # Flagged at ingest when the report is wildly inconsistent with the
+    # venue's recent consensus (see services.reports.assess_outlier). Stored
+    # but excluded from live aggregates, trend signals, and training data.
+    is_outlier: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     reported_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True

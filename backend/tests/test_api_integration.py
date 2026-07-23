@@ -112,3 +112,29 @@ def test_stats_summary(client: TestClient) -> None:
     assert r.status_code == 200
     body = r.json()
     assert body["totals"]["venue_count"] >= 1
+
+
+def test_live_wait_is_robust_to_an_extreme_report(client: TestClient, a_venue: Venue) -> None:
+    """Median aggregation + outlier flagging keep one troll from moving the number."""
+
+    def submit(minutes: int) -> dict:
+        resp = client.post(
+            "/reports", json={"venue_id": str(a_venue.id), "wait_minutes": minutes}
+        )
+        assert resp.status_code == 201, resp.text
+        return resp.json()
+
+    for _ in range(4):
+        assert submit(10)["is_outlier"] is False
+
+    extreme = submit(240)
+    assert extreme["is_outlier"] is True
+
+    live = client.get(f"/venues/{a_venue.id}").json()
+    # The extreme report is excluded and the median holds near the consensus.
+    assert live["live_wait_minutes"] is not None
+    assert live["live_wait_minutes"] <= 30
+
+    feed = client.get(f"/reports/venue/{a_venue.id}?limit=10").json()
+    flags = [item["is_outlier"] for item in feed["items"]]
+    assert True in flags  # the flagged report stays visible in the feed

@@ -44,6 +44,9 @@ export interface WaitReport {
   note: string | null;
   reported_at: string;
   user_handle: string | null;
+  /** Flagged at ingest as inconsistent with recent consensus; shown in the
+   * feed but excluded from live medians and model training. */
+  is_outlier: boolean;
 }
 
 export interface ReportListResponse {
@@ -95,8 +98,8 @@ export interface StatsSummary {
     reports_24h: number;
     reports_live: number;
   };
-  busiest: Array<{ id: string; name: string; avg_wait: number; report_count: number }>;
-  fastest: Array<{ id: string; name: string; avg_wait: number; report_count: number }>;
+  busiest: Array<{ id: string; name: string; median_wait: number; report_count: number }>;
+  fastest: Array<{ id: string; name: string; median_wait: number; report_count: number }>;
   window_minutes: number;
 }
 

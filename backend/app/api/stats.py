@@ -39,16 +39,20 @@ def summary(response: Response, db: Session = Depends(get_db)):
         {"day_ago": day_ago, "window": window},
     ).mappings().one()
 
+    # Medians over non-outlier reports, matching the live-wait aggregation —
+    # one wild report must not crown a venue "busiest".
     busiest = db.execute(
         text(
             """
-            SELECT v.id::text AS id, v.name, AVG(r.wait_minutes)::float AS avg_wait,
+            SELECT v.id::text AS id, v.name,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY r.wait_minutes)::float
+                       AS median_wait,
                    COUNT(*)::int AS report_count
             FROM wait_reports r
             JOIN venues v ON v.id = r.venue_id
-            WHERE r.reported_at >= :window
+            WHERE r.reported_at >= :window AND NOT r.is_outlier
             GROUP BY v.id, v.name
-            ORDER BY avg_wait DESC
+            ORDER BY median_wait DESC
             LIMIT 3
             """
         ),
@@ -58,14 +62,15 @@ def summary(response: Response, db: Session = Depends(get_db)):
     fastest = db.execute(
         text(
             """
-            SELECT v.id::text AS id, v.name, AVG(r.wait_minutes)::float AS avg_wait,
+            SELECT v.id::text AS id, v.name,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY r.wait_minutes)::float
+                       AS median_wait,
                    COUNT(*)::int AS report_count
             FROM wait_reports r
             JOIN venues v ON v.id = r.venue_id
-            WHERE r.reported_at >= :window
+            WHERE r.reported_at >= :window AND NOT r.is_outlier
             GROUP BY v.id, v.name
-            HAVING COUNT(*) >= 1
-            ORDER BY avg_wait ASC
+            ORDER BY median_wait ASC
             LIMIT 3
             """
         ),

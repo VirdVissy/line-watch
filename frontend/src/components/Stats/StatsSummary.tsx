@@ -34,8 +34,8 @@ export function StatsSummary() {
               <li key={v.id} className="flex items-center justify-between gap-2 text-xs">
                 <span className="truncate text-slate-300">{v.name}</span>
                 <Pill tone="hot" className="shrink-0 text-[10px]">
-                  <span style={{ color: waitColor(v.avg_wait) }}>
-                    {Math.round(v.avg_wait)}m
+                  <span style={{ color: waitColor(v.median_wait) }}>
+                    {Math.round(v.median_wait)}m
                   </span>
                 </Pill>
               </li>
@@ -53,7 +53,7 @@ export function StatsSummary() {
               <li key={v.id} className="flex items-center justify-between gap-2 text-xs">
                 <span className="truncate text-slate-300">{v.name}</span>
                 <Pill tone="accent" className="shrink-0 text-[10px]">
-                  {Math.round(v.avg_wait)}m
+                  {Math.round(v.median_wait)}m
                 </Pill>
               </li>
             ))}

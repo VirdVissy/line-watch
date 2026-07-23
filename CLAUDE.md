@@ -31,6 +31,10 @@ npm run lint && npm run typecheck && npm run build
 - **No label leakage**: `build_training_frame` only uses strictly-prior
   reports for trend features and returns rows globally time-ordered so the
   chronological train/val split in `app/ml/train.py` holds.
+- **Robust aggregation**: live waits are medians over non-outlier,
+  per-reporter-deduped reports. The outlier heuristic and its constants live
+  in `app/services/reports.py` (`assess_outlier`); flagged reports stay
+  stored but are excluded from aggregates, trend signals, and training.
 - **Caching**: Redis keys mirror endpoint shape (`venues:nearby:*`,
   `predict:{venue_id}:*`); report submission invalidates via
   `delete_pattern`. TTLs live in `app/core/config.py`.

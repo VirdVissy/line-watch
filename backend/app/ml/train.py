@@ -49,6 +49,7 @@ def load_dataset() -> pd.DataFrame:
             v.capacity
         FROM wait_reports r
         JOIN venues v ON v.id = r.venue_id
+        WHERE NOT r.is_outlier
         ORDER BY r.reported_at ASC
         """
     )

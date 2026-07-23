@@ -40,8 +40,8 @@ backend/data/*.parquet
 backend/data/*.csv
 !backend/data/.gitkeep
 
-# Claude Code local settings
-.claude/settings.local.json
+# Claude Code local settings (including transient tmp writes)
+.claude/settings.local.json*
 
 # Logs
 *.log

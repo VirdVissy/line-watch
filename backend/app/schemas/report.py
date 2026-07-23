@@ -27,6 +27,9 @@ class WaitReportOut(BaseModel):
     note: Optional[str]
     reported_at: datetime
     user_handle: Optional[str] = None
+    # True when the report was flagged as inconsistent with recent consensus;
+    # stored and shown, but excluded from live aggregates and training.
+    is_outlier: bool = False
 
 
 class ReportListResponse(BaseModel):

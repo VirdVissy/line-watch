@@ -30,13 +30,15 @@ export function ReportForm({ venueId, onSubmitted }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [okFlash, setOkFlash] = useState(false);
+  const [flaggedNotice, setFlaggedNotice] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFlaggedNotice(false);
     setSubmitting(true);
     try {
-      await api.submitReport({
+      const created = await api.submitReport({
         venue_id: venueId,
         wait_minutes: waitMinutes,
         crowd_level: crowd,
@@ -45,6 +47,7 @@ export function ReportForm({ venueId, onSubmitted }: Props) {
         user_handle: handle || undefined
       });
       setOkFlash(true);
+      setFlaggedNotice(created.is_outlier);
       setNote("");
       setCover("");
       onSubmitted();
@@ -147,6 +150,12 @@ export function ReportForm({ venueId, onSubmitted }: Props) {
       </div>
 
       {error && <div className="text-xs text-accent-hot">{error}</div>}
+      {flaggedNotice && (
+        <div className="rounded-md border border-accent-warm/40 bg-accent-warm/10 px-2.5 py-1.5 text-[11px] text-accent-warm">
+          Logged — but it&apos;s far off other recent reports, so it&apos;s excluded
+          from the live median for now.
+        </div>
+      )}
 
       <button
         type="submit"

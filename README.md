@@ -38,10 +38,18 @@ Ports differ by environment so Docker and local dev can run side by side:
 | Table          | Notable columns |
 |----------------|-----------------|
 | `venues`       | `location GEOGRAPHY(POINT, 4326)` with **GiST** index, `category` enum, `popularity_score`, `price_tier`, `capacity`, optional `google_place_id` |
-| `wait_reports` | `venue_id`, `wait_minutes`, `crowd_level`, `cover_charge`, `reported_at` (composite index on `(venue_id, reported_at)`) |
+| `wait_reports` | `venue_id`, `wait_minutes`, `crowd_level`, `cover_charge`, `reported_at` (composite index on `(venue_id, reported_at)`), `is_outlier` |
 | `users`        | optional `handle` for attribution + `report_count` for future reputation weighting |
 
 The `venues` GiST index lets `GET /venues?lat=..&lng=..&radius_m=..` resolve `ST_DWithin` against thousands of points in single-digit milliseconds. Live wait state is computed in the same query via a `recent` CTE — no N+1, no app-side join.
+
+### Robust live aggregation
+
+Crowdsourced numbers need to survive bad actors, so the "live wait" is not a mean:
+
+- **Median, not average** — `percentile_cont(0.5)` everywhere a live wait is shown (nearby search, venue detail, trend deltas, busiest/fastest stats), so one wild report barely moves the number.
+- **Outlier flagging at ingest** — a report deviating from the venue's recent consensus by more than 3.5 robust (MAD-based) standard deviations is stored with `is_outlier = true`: still visible in the feed (marked), but excluded from live medians, trend signals, *and model training*. Guardrails: at least 4 recent reports required to judge, a floored MAD scale, and small absolute deviations (< 15 min) are never flagged — a 2 → 12 minute jump is plausible line growth even if it's "many MADs" away. The submitter is told when their report was flagged.
+- **Per-reporter dedup** — signed-in reporters count once (their latest report) in the live window, so one handle can't stack the median. Anonymous reports have no stable identity and count individually; the per-IP rate limit (10/min) is the backstop there.
 
 ### Caching
 
@@ -147,7 +155,7 @@ Interactive docs at `http://localhost:8001/docs` (Docker) or `:8000` (local). Ke
 |--------|--------------------------------------------------|--------------------------------------------------------------|
 | GET    | `/venues?lat=..&lng=..&radius_m=..&category=..`  | PostGIS nearby search with live wait aggregation             |
 | GET    | `/venues/{id}`                                   | Single venue with live wait state                            |
-| POST   | `/reports`                                       | Submit a crowdsourced wait report (rate-limited 10/min/IP)   |
+| POST   | `/reports`                                       | Submit a wait report (rate-limited 10/min/IP; response includes `is_outlier`) |
 | GET    | `/reports/venue/{id}`                            | Recent (24 h) reports for a venue                            |
 | GET    | `/predictions/venue/{id}?horizon_hours=12`       | LightGBM forecast curve + P10–P90 band + "now" prediction    |
 | GET    | `/stats/summary`                                 | Totals, busiest and fastest venues right now                 |

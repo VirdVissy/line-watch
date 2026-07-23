@@ -1,4 +1,15 @@
-"""Geospatial venue queries with PostGIS, augmented with live wait state."""
+"""Geospatial venue queries with PostGIS, augmented with live wait state.
+
+Live aggregation is deliberately robust rather than a plain mean:
+
+* the estimator is the **median** (``percentile_cont(0.5)``), so a single
+  wild report barely moves the number;
+* reports flagged ``is_outlier`` at ingest are excluded entirely;
+* signed-in reporters are deduplicated to their **latest** report in the
+  window, so one handle spamming ten reports counts once. Anonymous reports
+  have no stable identity and each count individually — the per-IP rate
+  limit is the backstop there.
+"""
 
 from __future__ import annotations
 
@@ -39,25 +50,36 @@ def fetch_venues_nearby(
         WITH origin AS (
             SELECT ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography AS g
         ),
+        deduped AS (
+            -- Latest report per signed-in reporter per venue; anonymous
+            -- reports (user_id IS NULL) keep their own identity.
+            SELECT DISTINCT ON (venue_id, COALESCE(user_id::text, id::text))
+                venue_id, wait_minutes, reported_at
+            FROM wait_reports
+            WHERE reported_at >= :cutoff AND NOT is_outlier
+            ORDER BY venue_id, COALESCE(user_id::text, id::text), reported_at DESC
+        ),
         recent AS (
             SELECT
                 venue_id,
-                AVG(wait_minutes)::float AS live_wait_minutes,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_minutes)::float
+                    AS live_wait_minutes,
                 COUNT(*)::int AS live_report_count,
                 MAX(reported_at) AS last_report_at
-            FROM wait_reports
-            WHERE reported_at >= :cutoff
+            FROM deduped
             GROUP BY venue_id
             HAVING COUNT(*) >= :min_reports
         ),
         trend AS (
             SELECT
                 venue_id,
-                AVG(wait_minutes) FILTER (WHERE reported_at >= :cutoff_30)::float AS avg_30m,
-                AVG(wait_minutes) FILTER (WHERE reported_at >= :cutoff_2h)::float AS avg_2h,
-                COUNT(*) FILTER (WHERE reported_at >= :cutoff_2h)::int AS reports_2h
+                (percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_minutes)
+                    FILTER (WHERE reported_at >= :cutoff_30))::float AS trend_30m,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_minutes)::float
+                    AS trend_2h,
+                COUNT(*)::int AS reports_2h
             FROM wait_reports
-            WHERE reported_at >= :cutoff_2h
+            WHERE reported_at >= :cutoff_2h AND NOT is_outlier
             GROUP BY venue_id
         )
         SELECT
@@ -76,8 +98,8 @@ def fetch_venues_nearby(
             r.live_wait_minutes,
             COALESCE(r.live_report_count, 0) AS live_report_count,
             r.last_report_at,
-            t.avg_30m,
-            t.avg_2h,
+            t.trend_30m,
+            t.trend_2h,
             COALESCE(t.reports_2h, 0) AS reports_2h
         FROM venues v
         CROSS JOIN origin
@@ -114,6 +136,15 @@ def fetch_venue_with_live(db: Session, venue_id: uuid.UUID) -> Optional[dict]:
     )
     sql = text(
         """
+        WITH deduped AS (
+            SELECT DISTINCT ON (COALESCE(w.user_id::text, w.id::text))
+                w.wait_minutes, w.reported_at
+            FROM wait_reports w
+            WHERE w.venue_id = :venue_id
+              AND w.reported_at >= :cutoff
+              AND NOT w.is_outlier
+            ORDER BY COALESCE(w.user_id::text, w.id::text), w.reported_at DESC
+        )
         SELECT
             v.id,
             v.name,
@@ -127,16 +158,11 @@ def fetch_venue_with_live(db: Session, venue_id: uuid.UUID) -> Optional[dict]:
             ST_Y(v.location::geometry) AS lat,
             ST_X(v.location::geometry) AS lng,
             (
-                SELECT AVG(wait_minutes)::float
-                FROM wait_reports w
-                WHERE w.venue_id = v.id AND w.reported_at >= :cutoff
+                SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_minutes)::float
+                FROM deduped
                 HAVING COUNT(*) >= :min_reports
             ) AS live_wait_minutes,
-            (
-                SELECT COUNT(*)::int
-                FROM wait_reports w
-                WHERE w.venue_id = v.id AND w.reported_at >= :cutoff
-            ) AS live_report_count,
+            (SELECT COUNT(*)::int FROM deduped) AS live_report_count,
             (
                 SELECT MAX(reported_at)
                 FROM wait_reports w

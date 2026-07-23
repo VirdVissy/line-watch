@@ -23,16 +23,16 @@ router = APIRouter(prefix="/venues", tags=["venues"])
 log = get_logger(__name__)
 
 
-def _trend_label(avg_30m: Optional[float], avg_2h: Optional[float]) -> Optional[str]:
-    """Rising / falling / steady based on the 30m-vs-2h delta.
+def _trend_label(trend_30m: Optional[float], trend_2h: Optional[float]) -> Optional[str]:
+    """Rising / falling / steady based on the 30m-vs-2h median delta.
 
     Thresholds are absolute minutes so a venue with very short waits doesn't
     trip 'rising' on a 2 → 4 minute jump.
     """
 
-    if avg_30m is None or avg_2h is None:
+    if trend_30m is None or trend_2h is None:
         return None
-    delta = avg_30m - avg_2h
+    delta = trend_30m - trend_2h
     if delta > 4:
         return "rising"
     if delta < -4:
@@ -54,6 +54,7 @@ def _batch_load_recent(
             FROM wait_reports
             WHERE venue_id = ANY(:ids)
               AND reported_at >= NOW() - INTERVAL '2 hours'
+              AND NOT is_outlier
             ORDER BY venue_id, reported_at ASC
             """
         ),
@@ -124,10 +125,10 @@ def list_nearby(
     items: list[dict] = []
     for row, pred in zip(rows, predicted, strict=True):
         row["predicted_wait_minutes"] = round(float(pred), 2)
-        row["trend"] = _trend_label(row.get("avg_30m"), row.get("avg_2h"))
+        row["trend"] = _trend_label(row.get("trend_30m"), row.get("trend_2h"))
         # strip internal trend fields before serialization
-        row.pop("avg_30m", None)
-        row.pop("avg_2h", None)
+        row.pop("trend_30m", None)
+        row.pop("trend_2h", None)
         row.pop("reports_2h", None)
         items.append(VenueWithLive(**row).model_dump(mode="json"))
 

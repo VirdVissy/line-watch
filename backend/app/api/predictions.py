@@ -35,6 +35,7 @@ def _load_recent_reports(
             FROM wait_reports
             WHERE venue_id = :venue_id
               AND reported_at >= NOW() - (:hours || ' hours')::interval
+              AND NOT is_outlier
             ORDER BY reported_at ASC
             """
         ),
