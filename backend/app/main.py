@@ -7,7 +7,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.api import health, predictions, reports, stats, venues
+from app.api import events, health, predictions, reports, stats, venues
 from app.core.config import get_settings
 from app.core.limits import limiter
 from app.core.logging import configure_logging, get_logger
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(reports.router)
     app.include_router(predictions.router)
     app.include_router(stats.router)
+    app.include_router(events.router)
 
     @app.get("/", tags=["meta"])
     def root():
@@ -79,6 +80,8 @@ def create_app() -> FastAPI:
                 "/reports",
                 "/predictions/venue/{id}",
                 "/stats/summary",
+                "/stats/model",
+                "/events/stream",
                 "/health",
             ],
         }

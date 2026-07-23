@@ -18,6 +18,8 @@ interface MapViewProps {
   mapStyle?: MapStyle;
   reducedMotion?: boolean;
   flyTo?: { lat: number; lng: number; zoom?: number } | null;
+  /** Briefly ring a marker when a live report lands for it. */
+  pulse?: { venueId: string; at: number } | null;
 }
 
 export function MapView({
@@ -28,7 +30,8 @@ export function MapView({
   onMoveEnd,
   mapStyle = "dark",
   reducedMotion = false,
-  flyTo
+  flyTo,
+  pulse
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -118,6 +121,19 @@ export function MapView({
       });
     }
   }, [flyTo, reducedMotion]);
+
+  // Ring the marker of a venue that just received a live report.
+  useEffect(() => {
+    if (!pulse || reducedMotion) return;
+    const el = markersRef.current[pulse.venueId]?.getElement();
+    if (!el) return;
+    el.classList.remove("pulse-once");
+    // Force a reflow so back-to-back pulses on the same marker restart.
+    void el.offsetWidth;
+    el.classList.add("pulse-once");
+    const timer = window.setTimeout(() => el.classList.remove("pulse-once"), 1600);
+    return () => window.clearTimeout(timer);
+  }, [pulse, reducedMotion]);
 
   // Sync markers on every venue list change.
   useEffect(() => {

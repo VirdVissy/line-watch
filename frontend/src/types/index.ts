@@ -141,6 +141,19 @@ export interface ModelReportResponse {
   report: ModelReport | null;
 }
 
+/** Pushed over `/events/stream` (SSE) the moment a report is accepted. */
+export interface LiveReportEvent {
+  type: "report";
+  venue_id: string;
+  wait_minutes: number;
+  crowd_level: number | null;
+  is_outlier: boolean;
+  user_handle: string | null;
+  reported_at: string;
+  live_wait_minutes: number | null;
+  live_report_count: number;
+}
+
 export const CATEGORY_LABELS: Record<VenueCategory, string> = {
   bar: "Bar",
   club: "Club",

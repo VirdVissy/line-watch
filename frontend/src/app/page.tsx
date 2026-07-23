@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import useSWR from "swr";
+import useSWR, { mutate as globalMutate } from "swr";
 
 import { Legend } from "@/components/Map/Legend";
 import { MapView } from "@/components/Map/MapView";
@@ -10,9 +10,10 @@ import { SettingsPanel } from "@/components/Overlay/SettingsPanel";
 import { VenueDetailOverlay } from "@/components/Overlay/VenueDetailOverlay";
 import { FloatingButton } from "@/components/ui/FloatingButton";
 import { MenuIcon, SettingsIcon } from "@/components/ui/Icon";
+import { useEventStream } from "@/hooks/useEventStream";
 import { useSettings } from "@/hooks/useSettings";
 import { api } from "@/lib/api";
-import type { Venue, VenueCategory, VenueListResponse } from "@/types";
+import type { LiveReportEvent, Venue, VenueCategory, VenueListResponse } from "@/types";
 
 // Manhattan / Brooklyn pivot — picked so seeded venues all land on screen.
 const DEFAULT_CENTER = { lat: 40.7295, lng: -73.9876 };
@@ -77,6 +78,40 @@ export default function HomePage() {
       revalidateOnFocus: false
     }
   );
+
+  // Live report events: patch the venue list in place (markers recolor
+  // instantly), pulse the marker, and refresh the open detail panel's feed.
+  const [pulse, setPulse] = useState<{ venueId: string; at: number } | null>(null);
+  const onLiveReport = useCallback(
+    (event: LiveReportEvent) => {
+      mutate(
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((v) =>
+                  v.id === event.venue_id
+                    ? {
+                        ...v,
+                        live_wait_minutes: event.live_wait_minutes,
+                        live_report_count: event.live_report_count,
+                        last_report_at: event.reported_at
+                      }
+                    : v
+                )
+              }
+            : current,
+        { revalidate: false }
+      );
+      setPulse({ venueId: event.venue_id, at: Date.now() });
+      // Server-side caches for this venue were invalidated on submit; pull
+      // fresh detail data for whoever is looking at it.
+      globalMutate(`reports/${event.venue_id}`);
+      globalMutate(`prediction/${event.venue_id}`);
+    },
+    [mutate]
+  );
+  const streamStatus = useEventStream(onLiveReport);
 
   // Keep the selected venue's payload fresh as the list refreshes.
   useEffect(() => {
@@ -143,6 +178,7 @@ export default function HomePage() {
         mapStyle={hydrated ? settings.mapStyle : "dark"}
         reducedMotion={settings.reducedMotion}
         flyTo={flyTo}
+        pulse={pulse}
       />
 
       {/* Top-left cluster: menu + brand badge */}
@@ -156,7 +192,18 @@ export default function HomePage() {
           />
         </div>
         <div className="pointer-events-auto hidden items-center gap-2 rounded-full border border-ink-muted bg-ink/70 px-3 py-1.5 text-xs text-slate-300 shadow-glass backdrop-blur-xl sm:inline-flex">
-          <span className="inline-block h-2 w-2 rounded-full bg-accent shadow-accent-glow" />
+          <span
+            title={
+              streamStatus === "live"
+                ? "live — updates stream in as reports land"
+                : "connecting to live updates (polling continues)"
+            }
+            className={
+              streamStatus === "live"
+                ? "inline-block h-2 w-2 rounded-full bg-accent shadow-accent-glow"
+                : "inline-block h-2 w-2 rounded-full bg-slate-500"
+            }
+          />
           <span className="font-semibold tracking-tight text-slate-100">Line Watch</span>
           <span className="text-slate-500">·</span>
           <span className="uppercase tracking-wider text-slate-500 text-[10px]">

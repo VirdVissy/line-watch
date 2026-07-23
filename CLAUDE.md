@@ -38,5 +38,10 @@ npm run lint && npm run typecheck && npm run build
 - **Caching**: Redis keys mirror endpoint shape (`venues:nearby:*`,
   `predict:{venue_id}:*`); report submission invalidates via
   `delete_pattern`. TTLs live in `app/core/config.py`.
+- **Live events**: report submissions append to the `events:reports` Redis
+  Stream (`app/services/events.py`) and stream to browsers as SSE
+  (`/events/stream`). Events carry fresh live state; SSE is an accelerant —
+  polling remains the source of truth. Don't test the infinite stream through
+  TestClient's portal (it deadlocks on close); see `tests/test_events.py`.
 - Ports differ by environment on purpose: Docker publishes 8001/3001 to avoid
   clashing with local dev on 8000/3000.

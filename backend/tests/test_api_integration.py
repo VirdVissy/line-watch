@@ -138,3 +138,32 @@ def test_live_wait_is_robust_to_an_extreme_report(client: TestClient, a_venue: V
     feed = client.get(f"/reports/venue/{a_venue.id}?limit=10").json()
     flags = [item["is_outlier"] for item in feed["items"]]
     assert True in flags  # the flagged report stays visible in the feed
+
+
+def test_report_submission_appends_live_event(client: TestClient, a_venue: Venue) -> None:
+    import json
+
+    import redis as redis_lib
+
+    from app.core.config import get_settings
+    from app.services.events import STREAM_KEY
+
+    try:
+        r = redis_lib.from_url(get_settings().redis_url, decode_responses=True)
+        r.ping()
+    except Exception:
+        pytest.skip("Redis not reachable")
+
+    resp = client.post(
+        "/reports", json={"venue_id": str(a_venue.id), "wait_minutes": 8}
+    )
+    assert resp.status_code == 201, resp.text
+
+    entries = r.xrevrange(STREAM_KEY, count=1)
+    assert entries, "no event appended to the stream"
+    data = json.loads(entries[0][1]["data"])
+    assert data["type"] == "report"
+    assert data["venue_id"] == str(a_venue.id)
+    assert data["wait_minutes"] == 8
+    # Self-contained live state so clients update markers without a refetch.
+    assert "live_wait_minutes" in data and "live_report_count" in data

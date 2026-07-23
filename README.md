@@ -61,6 +61,14 @@ Redis keys mirror endpoint shape:
 
 Submitting a report calls `delete_pattern` on the affected keys so the UI never serves stale predictions for a venue that just got new data. Redis being down degrades gracefully (cache misses + a reconnect with backoff), it never takes requests down with it.
 
+### Live updates (SSE over Redis Streams)
+
+Accepted reports are appended to a capped Redis Stream and pushed to browsers over **server-sent events** (`GET /events/stream`), so markers recolor and the detail feed refreshes the moment someone reports — no waiting for the 30 s poll:
+
+- Events are **self-contained** (they carry the venue's fresh live median and report count), so clients update in place without a refetch.
+- **Reconnects replay missed events**: EventSource resends `Last-Event-ID` and the server resumes the stream from that entry — the reason for Streams over pub/sub. The tradeoff (one Redis connection per subscriber vs. shared fan-out) is documented in `app/services/events.py`.
+- SSE is an accelerant, not the source of truth: polling continues underneath, and everything works with Redis down (the stream just idles with heartbeats).
+
 ### ML pipeline
 
 `app/ml/features.py` defines a **single canonical feature ordering** used by both training and inference, eliminating column drift:
@@ -171,6 +179,7 @@ Interactive docs at `http://localhost:8001/docs` (Docker) or `:8000` (local). Ke
 | GET    | `/predictions/venue/{id}?horizon_hours=12`       | LightGBM forecast curve + P10–P90 band + "now" prediction    |
 | GET    | `/stats/summary`                                 | Totals, busiest and fastest venues right now                 |
 | GET    | `/stats/model`                                   | Latest walk-forward backtest report (accuracy + calibration) |
+| GET    | `/events/stream`                                 | SSE stream of accepted reports with fresh live state         |
 | GET    | `/health`                                        | DB / Redis / model status                                    |
 
 Every cached endpoint returns `X-Cache: HIT|MISS` and `X-Query-Ms` so you can verify latency from a curl.

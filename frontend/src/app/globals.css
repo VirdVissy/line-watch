@@ -117,6 +117,18 @@ body {
     0 0 24px rgba(124, 242, 193, 0.35),
     0 6px 16px rgba(0, 0, 0, 0.6);
 }
+/* Live-report ring: expands and fades once when an SSE event lands. */
+.venue-marker.pulse-once {
+  animation: marker-pulse 1.5s ease-out;
+}
+@keyframes marker-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(124, 242, 193, 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 20px rgba(124, 242, 193, 0);
+  }
+}
 
 /* Range input polish — keeps the thumb aligned with the accent color without
    relying on Tailwind's plugin surface. */
