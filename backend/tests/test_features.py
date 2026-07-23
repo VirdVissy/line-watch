@@ -1,11 +1,15 @@
 from datetime import datetime, timedelta, timezone
 
+import numpy as np
 import pandas as pd
 
 from app.ml.features import (
     FEATURE_NAMES,
     VENUE_TZ,
+    TrendSeries,
     VenueContext,
+    VenueSeries,
+    build_feature_matrix,
     build_inference_row,
     build_training_frame,
     temporal_features,
@@ -72,6 +76,59 @@ def test_trend_features_last_report_at_override():
         last_report_at=ts - timedelta(hours=5),
     )
     assert feats["minutes_since_last_report"] == 20.0
+
+
+def test_trend_series_strictly_before_excludes_same_timestamp():
+    ts = datetime(2026, 4, 16, 22, 0, tzinfo=timezone.utc)
+    series = TrendSeries([(ts, 40), (ts - timedelta(minutes=10), 20)])
+    inclusive = series.features_at(ts)
+    strict = series.features_at(ts, strictly_before=True)
+    assert inclusive[0] == 30.0  # avg_30m over both reports
+    assert strict[0] == 20.0  # same-second report excluded
+    assert strict[3] == 10.0  # minutes_since_last_report
+
+
+def test_trend_series_fallback_last_report_only_when_window_empty():
+    ts = datetime(2026, 4, 16, 22, 0, tzinfo=timezone.utc)
+    empty = TrendSeries([], last_report_at=ts - timedelta(hours=5))
+    assert empty.features_at(ts)[3] == 300.0
+    # A future fallback (relative to ts) must not count.
+    future = TrendSeries([], last_report_at=ts + timedelta(hours=1))
+    assert future.features_at(ts)[3] == -1.0
+
+
+def test_feature_matrix_matches_reference_rows():
+    """The vectorised batch builder must agree exactly with the per-row path."""
+
+    now = datetime(2026, 4, 17, 1, 30, tzinfo=timezone.utc)
+    entries = [
+        VenueSeries(
+            VenueContext("a", "A", "club", price_tier=3, popularity_score=0.8, capacity=300),
+            [
+                (now - timedelta(minutes=20), 25),
+                (now - timedelta(minutes=90), 10),
+                (now + timedelta(minutes=5), 999),  # future report, ignored
+            ],
+        ),
+        VenueSeries(
+            VenueContext("b", "B", "bakery", price_tier=1, popularity_score=0.4, capacity=None),
+            [],
+            last_report_at=now - timedelta(hours=7),
+        ),
+    ]
+    timestamps = [now, now + timedelta(hours=2), now + timedelta(hours=11, minutes=30)]
+
+    matrix = build_feature_matrix(entries, timestamps)
+    assert matrix.shape == (len(entries) * len(timestamps), len(FEATURE_NAMES))
+    for i, entry in enumerate(entries):
+        for j, ts in enumerate(timestamps):
+            reference = build_inference_row(
+                ts=ts,
+                venue=entry.venue,
+                recent_reports=entry.recent_reports,
+                last_report_at=entry.last_report_at,
+            ).to_numpy()[0]
+            np.testing.assert_allclose(matrix[i * len(timestamps) + j], reference)
 
 
 def test_inference_row_has_all_features_in_order():
