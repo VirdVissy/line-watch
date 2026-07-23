@@ -35,6 +35,27 @@ from app.ml.features import FEATURE_NAMES, FEATURE_VERSION, build_training_frame
 
 log = get_logger(__name__)
 
+# Sensible untuned defaults — also what the walk-forward backtest
+# (app.ml.backtest) retrains with per fold, so its numbers reflect the
+# pipeline users actually get without an Optuna run.
+DEFAULT_PARAMS: dict = {
+    "objective": "regression",
+    "metric": "mae",
+    "verbosity": -1,
+    "learning_rate": 0.06,
+    "num_leaves": 48,
+    "max_depth": -1,
+    "min_data_in_leaf": 20,
+    "feature_fraction": 0.85,
+    "bagging_fraction": 0.85,
+    "bagging_freq": 1,
+    "lambda_l1": 0.1,
+    "lambda_l2": 0.1,
+}
+
+# (alpha, artifact suffix) for the quantile companion models.
+QUANTILES: tuple[tuple[float, str], ...] = ((0.10, "p10"), (0.90, "p90"))
+
 
 def load_dataset() -> pd.DataFrame:
     sql = text(
@@ -167,20 +188,7 @@ def main() -> None:
     if args.tune and len(X_val) > 50:
         params = tune(X_tr, y_tr, X_val, y_val, n_trials=args.trials)
     else:
-        params = {
-            "objective": "regression",
-            "metric": "mae",
-            "verbosity": -1,
-            "learning_rate": 0.06,
-            "num_leaves": 48,
-            "max_depth": -1,
-            "min_data_in_leaf": 20,
-            "feature_fraction": 0.85,
-            "bagging_fraction": 0.85,
-            "bagging_freq": 1,
-            "lambda_l1": 0.1,
-            "lambda_l2": 0.1,
-        }
+        params = dict(DEFAULT_PARAMS)
 
     booster = fit(X_tr, y_tr, X_val, y_val, params, num_boost_round=800)
     metrics = evaluate(booster, X_val, y_val) if len(X_val) else {}
@@ -192,7 +200,7 @@ def main() -> None:
     # P10 gives us a lower bound and P90 an upper bound, so the UI can show
     # a confidence band around the median forecast.
     quantile_paths: dict[str, str] = {}
-    for alpha, suffix in ((0.10, "p10"), (0.90, "p90")):
+    for alpha, suffix in QUANTILES:
         q_params = {**params, "objective": "quantile", "alpha": alpha, "metric": "quantile"}
         q_booster = fit(X_tr, y_tr, X_val, y_val, q_params, num_boost_round=500)
         q_path = output_path.with_name(f"{output_path.stem}_{suffix}.txt")

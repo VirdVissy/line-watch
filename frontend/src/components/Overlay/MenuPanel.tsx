@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { useEffect, useRef } from "react";
 
 import { CategoryFilter } from "@/components/Map/CategoryFilter";
+import { ModelCard } from "@/components/Stats/ModelCard";
 import { StatsSummary } from "@/components/Stats/StatsSummary";
 import { CloseIcon, SearchIcon } from "@/components/ui/Icon";
 import { Spinner } from "@/components/ui/Spinner";
@@ -129,6 +130,7 @@ export function MenuPanel({
         </div>
 
         <StatsSummary />
+        <ModelCard />
 
         <div className="flex items-center justify-between border-b border-ink-muted px-4 py-2 text-[11px] text-slate-400">
           <span>

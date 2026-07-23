@@ -1,5 +1,6 @@
 # Keep runtime annotations in API routers (no `from __future__ import
 # annotations`): see app/api/reports.py for the slowapi failure mode.
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Response
@@ -8,9 +9,30 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.ml.backtest import default_report_path
 from app.services.cache import get_cache
 
 router = APIRouter(prefix="/stats", tags=["stats"])
+log = get_logger(__name__)
+
+
+@router.get("/model")
+def model_report():
+    """Latest walk-forward backtest report (see ``python -m app.ml.backtest``).
+
+    Evaluates the training *pipeline* via rolling-origin retraining — not the
+    currently deployed booster; compare `/health` for the live model version.
+    """
+
+    path = default_report_path()
+    if not path.exists():
+        return {"available": False, "report": None}
+    try:
+        return {"available": True, "report": json.loads(path.read_text())}
+    except (OSError, json.JSONDecodeError) as exc:
+        log.warning("backtest_report_unreadable", path=str(path), error=str(exc))
+        return {"available": False, "report": None}
 
 
 @router.get("/summary")

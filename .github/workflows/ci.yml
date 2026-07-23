@@ -47,6 +47,8 @@ jobs:
           python -m app.scripts.seed_venues
           python -m app.scripts.generate_synthetic_reports --days 3
           python -m app.ml.train
+      - name: Walk-forward backtest (small)
+        run: python -m app.ml.backtest --folds 2 --eval-hours 6 --span-days 2 --rounds 60
       - run: pytest -q
 
   frontend:

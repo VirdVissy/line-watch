@@ -76,6 +76,17 @@ Inference (`app/ml/predictor.py`) is a thread-safe singleton with a heuristic fa
 
 The training-frame builder explicitly **excludes the current row's label** from its trend features, so we never leak `y` into `X`.
 
+### Walk-forward backtesting & calibration
+
+`python -m app.ml.backtest` answers "how good is this actually?" the way a deployed system should be judged:
+
+- **Rolling-origin retraining** — for each fold origin `T`, retrain on everything strictly before `T`, then predict every real report that arrived in `(T, T+12h]` using **only the information a live server had at `T`** (the venue's prior 6 h of reports — the same window `/predictions` loads). That surfaces how trend features go stale with horizon, which row-wise cross-validation structurally cannot see.
+- **Three baselines + skill scores** — persistence (the live median at `T`), the model-less heuristic fallback, and a (category × local-hour) climatology. A model is only as good as its margin over "assume nothing changes."
+- **Quantile calibration** — empirical P10–P90 coverage vs the nominal 80%, one-sided miss rates, and mean band width (sharpness), because coverage alone is gameable with arbitrarily wide bands.
+- Results (MAE/RMSE/bias overall, by horizon bucket, by category, per fold) land in `models/backtest_report.json`, are served at `GET /stats/model`, and render as a "forecast model" card in the UI menu. Ground truth is individual crowdsourced reports — inherently noisy — so MAE is best read relative to the baselines.
+
+CI runs a miniature backtest (2 folds over 3 days of synthetic data) on every push, so the evaluation pipeline itself can't rot.
+
 ---
 
 ## Quickstart (Docker)
@@ -159,6 +170,7 @@ Interactive docs at `http://localhost:8001/docs` (Docker) or `:8000` (local). Ke
 | GET    | `/reports/venue/{id}`                            | Recent (24 h) reports for a venue                            |
 | GET    | `/predictions/venue/{id}?horizon_hours=12`       | LightGBM forecast curve + P10–P90 band + "now" prediction    |
 | GET    | `/stats/summary`                                 | Totals, busiest and fastest venues right now                 |
+| GET    | `/stats/model`                                   | Latest walk-forward backtest report (accuracy + calibration) |
 | GET    | `/health`                                        | DB / Redis / model status                                    |
 
 Every cached endpoint returns `X-Cache: HIT|MISS` and `X-Query-Ms` so you can verify latency from a curl.

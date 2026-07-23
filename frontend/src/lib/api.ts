@@ -1,4 +1,5 @@
 import type {
+  ModelReportResponse,
   PredictionResponse,
   ReportListResponse,
   StatsSummary,
@@ -103,5 +104,7 @@ export const api = {
       `/predictions/venue/${venueId}?horizon_hours=${horizon}`
     ),
 
-  statsSummary: () => request<StatsSummary>(`/stats/summary`)
+  statsSummary: () => request<StatsSummary>(`/stats/summary`),
+
+  modelReport: () => request<ModelReportResponse>(`/stats/model`)
 };

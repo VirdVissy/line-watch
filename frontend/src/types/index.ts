@@ -103,6 +103,44 @@ export interface StatsSummary {
   window_minutes: number;
 }
 
+export interface BacktestMetrics {
+  mae: number;
+  rmse: number;
+  bias: number;
+}
+
+export interface ModelReport {
+  schema_version: number;
+  generated_at: string;
+  config: { folds: number; eval_hours: number; span_days: number };
+  overall: {
+    n_eval: number;
+    model: BacktestMetrics;
+    baselines: Record<"persistence" | "heuristic" | "climatology", BacktestMetrics>;
+    skill_vs: Record<"persistence" | "heuristic" | "climatology", number | null>;
+  };
+  by_horizon: Array<{
+    bucket: string;
+    n: number;
+    model_mae: number;
+    persistence_mae: number;
+    coverage: number;
+  }>;
+  calibration: {
+    nominal: number;
+    coverage: number;
+    below_p10_rate: number;
+    above_p90_rate: number;
+    mean_band_width: number;
+  };
+  folds: Array<{ origin: string; n_train: number; n_eval: number; mae: number }>;
+}
+
+export interface ModelReportResponse {
+  available: boolean;
+  report: ModelReport | null;
+}
+
 export const CATEGORY_LABELS: Record<VenueCategory, string> = {
   bar: "Bar",
   club: "Club",
